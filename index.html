@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Архив Идиакантии</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0d0f12;
+      color: #d8dce2;
+      font-family: "Courier New", Courier, monospace;
+      padding: 20px;
+      line-height: 1.5;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    header {
+      border-bottom: 2px solid #991b1b;
+      padding-bottom: 12px;
+      margin-bottom: 24px;
+    }
+    h1 { font-size: 1.5rem; color: #f87171; letter-spacing: 1px; }
+    .sub { font-size: 0.85rem; color: #9ca3af; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 14px;
+      margin-bottom: 30px;
+    }
+    .card {
+      background: #161920;
+      border: 1px solid #2d333f;
+      border-left: 4px solid #991b1b;
+      padding: 14px;
+      border-radius: 4px;
+      text-decoration: none;
+      color: inherit;
+      transition: transform 0.15s, border-color 0.15s;
+    }
+    .card:hover { transform: translateY(-2px); border-color: #ef4444; }
+    .card-num { font-size: 1.1rem; font-weight: bold; color: #fca5a5; }
+    .card-name { font-size: 0.85rem; color: #cbd5e1; margin-top: 4px; word-break: break-word; }
+    .secret-box {
+      background: #141215;
+      border: 1px dashed #991b1b;
+      padding: 16px;
+      margin-top: 20px;
+    }
+    .secret-box h2 { font-size: 1.1rem; color: #f87171; margin-bottom: 10px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    input {
+      background: #0d0f12;
+      border: 1px solid #3f3f46;
+      color: #fff;
+      padding: 8px 12px;
+      font-family: inherit;
+      flex: 1;
+      min-width: 160px;
+    }
+    button {
+      background: #991b1b;
+      color: #fff;
+      border: none;
+      padding: 8px 16px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    button:hover { background: #b91c1c; }
+    .msg { font-size: 0.85rem; margin-top: 8px; color: #fca5a5; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>[ АРХИВ ИДИАКАНТИИ ]</h1>
+      <div class="sub">Официальный реестр объектов и сотрудников</div>
+    </header>
+
+    <div id="public-list" class="grid">Загрузка архива...</div>
+
+    <div class="secret-box">
+      <h2>СЕКРЕТНЫЙ СЕКТОР // ДОСТУП ПО КОДУ</h2>
+      <div id="auth-form" class="row">
+        <input id="code-input" type="password" placeholder="Введите код доступа..." />
+        <button onclick="unlockSecret()">Войти</button>
+      </div>
+      <div id="auth-msg" class="msg"></div>
+      <div id="secret-list" class="grid hidden" style="margin-top: 14px; margin-bottom: 0;"></div>
+    </div>
+  </div>
+
+  <script>
+    // === НАСТРОЙКИ ===
+    const GITHUB_USER = "Kusnermaksim649-stack";
+    const GITHUB_REPO = "scp-idia";
+    const PUBLIC_FOLDER = "pdfs";
+    const SECRET_FOLDER = "secret_pdfs";
+
+    // SHA-256 хэш от кода доступа. Сейчас задан для слова: admin
+    const SECRET_HASH = "8c6976e5b5410415bde908bd4dee15dfb167a9c873fc4bb8a81f6f2ab448a918";
+    // =================
+
+    function parseObjectNumber(filename) {
+      const clean = filename.replace(/\.pdf$/i, "");
+      const match = clean.match(/(?:SCP|ID)?[-_ ]?\d+/i);
+      return match ? match[0].toUpperCase().replace(/[_ ]/g, "-") : clean;
+    }
+
+    async function loadFolder(folder, containerId) {
+      const container = document.getElementById(containerId);
+      try {
+        const url = `https://api.github.com/repos/${GITHUB_USER}/${GITHUB_REPO}/contents/${folder}`;
+        const res = await fetch(url);
+        if (!res.ok) throw new Error("Папка пуста или не найдена");
+        const files = await res.json();
+
+        const pdfs = files.filter(f => f.name.toLowerCase().endsWith(".pdf"));
+        if (pdfs.length === 0) {
+          container.innerHTML = "<div class='sub'>Файлы пока не добавлены.</div>";
+          return;
+        }
+
+        pdfs.sort((a, b) => a.name.localeCompare(b.name));
+
+        container.innerHTML = pdfs.map(file => {
+          const objNum = parseObjectNumber(file.name);
+          const title = file.name.replace(/\.pdf$/i, "").replace(/_/g, " ");
+          return `
+            <a class="card" href="${file.download_url}" target="_blank" rel="noopener">
+              <div class="card-num">ОБЪЕКТ: ${objNum}</div>
+              <div class="card-name">${title}</div>
+            </a>
+          `;
+        }).join("");
+      } catch (err) {
+        container.innerHTML = `<div class='sub'>Ошибка загрузки: ${err.message}</div>`;
+      }
+    }
+
+    async function sha256(text) {
+      const data = new TextEncoder().encode(text);
+      const hash = await crypto.subtle.digest("SHA-256", data);
+      return Array.from(new Uint8Array(hash))
+        .map(b => b.toString(16).padStart(2, "0"))
+        .join("");
+    }
+
+    async function unlockSecret() {
+      const input = document.getElementById("code-input").value.trim();
+      const msg = document.getElementById("auth-msg");
+      const hash = await sha256(input);
+
+      if (hash === SECRET_HASH) {
+        msg.textContent = "Доступ разрешён.";
+        document.getElementById("auth-form").classList.add("hidden");
+        const secretList = document.getElementById("secret-list");
+        secretList.classList.remove("hidden");
+        secretList.textContent = "Расшифровка архива...";
+        await loadFolder(SECRET_FOLDER, "secret-list");
+      } else {
+        msg.textContent = "Неверный код доступа.";
+      }
+    }
+
+    loadFolder(PUBLIC_FOLDER, "public-list");
+  </script>
+</body>
+</html>
